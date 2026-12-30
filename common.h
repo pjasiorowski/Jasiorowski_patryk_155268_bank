@@ -21,6 +21,9 @@ struct SharedState {
     int inside;
     int maxObserved;
     int served;
+    int limitDKB;
+    int limitDKZ;
+    int limitEKH;
 };
 
 #endif

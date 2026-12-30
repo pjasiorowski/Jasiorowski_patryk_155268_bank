@@ -32,10 +32,15 @@ static void cleanup() {
 
 int main(int argc, char* argv[]) {
     int maxInside = 0, clients = 0;
-    if (argc != 3 || !parseInt(argv[1], 1, 1000, maxInside)
-                  || !parseInt(argv[2], 1, 5000, clients)) {
-        fprintf(stderr, "Uzycie: %s N liczba_klientow\n"
-                        "  N: 1-1000, liczba_klientow: 1-5000\n", argv[0]);
+    int limitDKB = 0, limitDKZ = 0, limitEKH = 0;
+    if (argc != 6 || !parseInt(argv[1], 1, 1000, maxInside)
+                  || !parseInt(argv[2], 1, 5000, clients)
+                  || !parseInt(argv[3], 0, 5000, limitDKB)
+                  || !parseInt(argv[4], 0, 5000, limitDKZ)
+                  || !parseInt(argv[5], 0, 5000, limitEKH)) {
+        fprintf(stderr, "Uzycie: %s N liczba_klientow L1 L2 L3\n"
+                        "  N: 1-1000, liczba_klientow: 1-5000\n"
+                        "  L1 (DKB), L2 (DKZ), L3 (EKH): 0-5000\n", argv[0]);
         return EXIT_FAILURE;
     }
 
@@ -69,6 +74,9 @@ int main(int argc, char* argv[]) {
     SharedState* state = static_cast<SharedState*>(addr);
     *state = SharedState{};
     state->maxInside = maxInside;
+    state->limitDKB = limitDKB;
+    state->limitDKZ = limitDKZ;
+    state->limitEKH = limitEKH;
 
     semun arg{};
     arg.val = maxInside;
@@ -77,6 +85,8 @@ int main(int argc, char* argv[]) {
     if (semctl(semId, SEM_MUTEX, SETVAL, arg) == -1) die("semctl(SEM_MUTEX)");
 
     logMsg("Dyrektor: otwieram bank, N=%d, klientow=%d", maxInside, clients);
+    logMsg("Dyrektor: limity przyjec DKB=%d, DKZ=%d, EKH=%d",
+           state->limitDKB, state->limitDKZ, state->limitEKH);
 
     std::vector<pid_t> children;
     for (int i = 0; i < clients && !stopRequested; ++i) {
