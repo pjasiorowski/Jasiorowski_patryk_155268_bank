@@ -30,6 +30,41 @@ static void cleanup() {
     if (semId != -1 && semctl(semId, 0, IPC_RMID) == -1) perror("semctl(IPC_RMID)");
 }
 
+static pid_t startProcess(const char* path, const char* name, const char* arg) {
+    pid_t pid = fork();
+    if (pid == -1) {
+        perror("fork");
+    } else if (pid == 0) {
+        if (signal(SIGINT, SIG_IGN) == SIG_ERR) perror("signal");
+        execl(path, name, arg, static_cast<char*>(nullptr));
+        perror("execl");
+        _exit(EXIT_FAILURE);
+    }
+    return pid;
+}
+
+static void waitFor(const std::vector<pid_t>& group,
+                    const std::vector<pid_t>& clients,
+                    const std::vector<pid_t>& workers) {
+    static bool killed = false;
+    for (pid_t pid : group) {
+        while (true) {
+            if (stopRequested && !killed) {
+                logMsg("Dyrektor: przerwanie symulacji");
+                semDown(semId, SEM_MUTEX);
+                for (const auto* list : {&clients, &workers}) {
+                    for (pid_t p : *list) {
+                        if (kill(p, SIGTERM) == -1 && errno != ESRCH) perror("kill");
+                    }
+                }
+                killed = true;
+            }
+            if (waitpid(pid, nullptr, 0) == pid) break;
+            if (errno != EINTR) die("waitpid");
+        }
+    }
+}
+
 int main(int argc, char* argv[]) {
     int maxInside = 0, clients = 0;
     int limitDKB = 0, limitDKZ = 0, limitEKH = 0;
@@ -83,41 +118,31 @@ int main(int argc, char* argv[]) {
     if (semctl(semId, SEM_BUILDING, SETVAL, arg) == -1) die("semctl(SEM_BUILDING)");
     arg.val = 1;
     if (semctl(semId, SEM_MUTEX, SETVAL, arg) == -1) die("semctl(SEM_MUTEX)");
+    arg.val = 0;
+    if (semctl(semId, SEM_CLOSE, SETVAL, arg) == -1) die("semctl(SEM_CLOSE)");
 
     logMsg("Dyrektor: otwieram bank, N=%d, klientow=%d", maxInside, clients);
     logMsg("Dyrektor: limity przyjec DKB=%d, DKZ=%d, EKH=%d",
            state->limitDKB, state->limitDKZ, state->limitEKH);
 
+    const char* posts[] = {"K1", "K2", "DKI", "DKB", "DKZ", "EKH"};
+    std::vector<pid_t> workers;
+    for (const char* post : posts) {
+        pid_t pid = startProcess("./pracownik", "pracownik", post);
+        if (pid == -1) break;
+        workers.push_back(pid);
+    }
+
     std::vector<pid_t> children;
     for (int i = 0; i < clients && !stopRequested; ++i) {
-        pid_t pid = fork();
-        if (pid == -1) {
-            perror("fork");
-            break;
-        }
-        if (pid == 0) {
-            if (signal(SIGINT, SIG_IGN) == SIG_ERR) perror("signal");
-            execl("./klient", "klient", static_cast<char*>(nullptr));
-            perror("execl(./klient)");
-            _exit(EXIT_FAILURE);
-        }
+        pid_t pid = startProcess("./klient", "klient", nullptr);
+        if (pid == -1) break;
         children.push_back(pid);
     }
 
-    bool killed = false;
-    size_t finished = 0;
-    while (finished < children.size()) {
-        if (stopRequested && !killed) {
-            logMsg("Dyrektor: przerwanie symulacji");
-            semDown(semId, SEM_MUTEX);
-            for (pid_t pid : children) {
-                if (kill(pid, SIGTERM) == -1 && errno != ESRCH) perror("kill");
-            }
-            killed = true;
-        }
-        if (waitpid(-1, nullptr, 0) > 0) ++finished;
-        else if (errno != EINTR) die("waitpid");
-    }
+    waitFor(children, children, workers);
+    for (size_t i = 0; i < workers.size(); ++i) semUp(semId, SEM_CLOSE);
+    waitFor(workers, children, workers);
 
     logMsg("Dyrektor: zamykam bank. Obsluzonych: %d, maks. w srodku: %d/%d",
            state->served, state->maxObserved, state->maxInside);

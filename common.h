@@ -13,6 +13,7 @@ constexpr const char* LOG_FILE = "raport.txt";
 enum SemIndex {
     SEM_BUILDING = 0,
     SEM_MUTEX,
+    SEM_CLOSE,
     SEM_COUNT
 };
 
