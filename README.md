@@ -6,10 +6,10 @@ Symulacja oddziału banku na procesach
 
 ## Uruchomienie
 
-    make
-    ./dyrektor N liczba_klientow
+       make
+    ./dyrektor N liczba_klientow L1 L2 L3
 
-Przykład: `./dyrektor 10 25`. Przebieg symulacji trafia do pliku `raport.txt`.
+Przykład: `./dyrektor 10 25 5 3 2`
 
 ## Stan prac
 
